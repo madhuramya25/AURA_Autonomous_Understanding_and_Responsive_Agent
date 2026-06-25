@@ -1,0 +1,71 @@
+version: '3.8'
+
+services:
+  # Python backend running FastAPI and ADK 2.0 Graph workflow
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql://aura_user:aura_pass@db:5432/aura_db
+      - REDIS_HOST=redis
+      - CHROMA_DB_PATH=/workspace/chroma_db
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      - chroma-data:/workspace/chroma_db
+
+  # Next.js Frontend dashboard
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
+    depends_on:
+      - backend
+
+  # Relational Database (PostgreSQL)
+  db:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_USER=aura_user
+      - POSTGRES_PASSWORD=aura_pass
+      - POSTGRES_DB=aura_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aura_user -d aura_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # In-memory Caching layer (Redis)
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  # Vector Database (ChromaDB) for RAG pediatric guides
+  chromadb:
+    image: chromadb/chroma:latest
+    ports:
+      - "8001:8000" # Map to 8001 to prevent port conflicts with FastAPI on 8000
+    volumes:
+      - chroma-db-volume:/index_data
+
+volumes:
+  pg-data:
+  chroma-data:
+  chroma-db-volume:
